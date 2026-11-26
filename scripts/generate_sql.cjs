@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS public.lockers (
     number TEXT NOT NULL,
     floor INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL CHECK (status IN ('Available', 'Occupied', 'Maintenance', 'Expiring Soon')),
-    assigned_member_id TEXT REFERENCES public.members(id) ON DELETE SET NULL,
+    assigned_member_id TEXT REFERENCES public.members(member_id) ON DELETE SET NULL,
     assigned_member_name TEXT,
     pin_code TEXT,
     expiry_date DATE,
