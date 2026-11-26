@@ -18,7 +18,8 @@ import {
   Lock,
   Eye,
   EyeOff,
-  Clock
+  Clock,
+  Database
 } from 'lucide-react';
 import { useGym } from '../../context/GymContext';
 import { Role, Member } from '../../types';
@@ -46,7 +47,9 @@ export const TopBar: React.FC = () => {
     privacyMode,
     togglePrivacyMode,
     lockTerminal,
-    currentShift
+    currentShift,
+    isSupabaseConfigured,
+    isSupabaseConnected
   } = useGym();
 
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
@@ -356,6 +359,32 @@ export const TopBar: React.FC = () => {
           <Clock className="w-3.5 h-3.5 text-amber-400" />
           <span className="font-mono font-semibold text-slate-200">
             ₹{currentShift.openingCash.toLocaleString('en-IN')}
+          </span>
+        </button>
+
+        {/* Supabase Cloud Database Status Badge */}
+        <button
+          onClick={() => {
+            setActiveModule('settings');
+          }}
+          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+            isSupabaseConnected
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 shadow-sm'
+              : isSupabaseConfigured
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+              : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+          }`}
+          title={
+            isSupabaseConnected
+              ? 'Supabase Cloud Database: Online & Live Sync Active'
+              : isSupabaseConfigured
+              ? 'Supabase Cloud Database: Configured (Verification Needed)'
+              : 'Supabase Cloud Database: Not Configured (Click to set up)'
+          }
+        >
+          <Database className={`w-3.5 h-3.5 ${isSupabaseConnected ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
+          <span className="hidden xl:inline font-mono">
+            {isSupabaseConnected ? 'Supabase: Live' : isSupabaseConfigured ? 'Supabase: Pending' : 'Supabase Setup'}
           </span>
         </button>
 

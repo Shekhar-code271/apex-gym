@@ -43,6 +43,8 @@ import {
   INITIAL_SHIFT
 } from '../data/initialData';
 import { generateChecksum } from '../utils/formatters';
+import { isSupabaseConfigured, testSupabaseConnection } from '../lib/supabase';
+import { GymDatabase } from '../services/gymDatabase';
 
 export interface CartItem {
   product: Product;
@@ -185,6 +187,14 @@ interface GymContextType {
   exportEncryptedBackup: () => void;
   restoreEncryptedBackup: (jsonContent: string) => { success: boolean; message: string };
   factoryResetDatabase: () => void;
+
+  // Supabase Cloud Sync
+  isSupabaseConfigured: boolean;
+  isSupabaseConnected: boolean;
+  isSyncingWithSupabase: boolean;
+  supabaseSyncError: string | null;
+  refreshFromSupabase: () => Promise<void>;
+  syncAllToSupabase: () => Promise<{ success: boolean; message: string }>;
 }
 
 const GymContext = createContext<GymContextType | undefined>(undefined);
@@ -265,6 +275,26 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
 
+  const addToast = (type: ToastNotification['type'], title: string, message: string) => {
+    const id = Date.now().toString() + Math.random().toString(36).substring(2, 5);
+    const newToast: ToastNotification = {
+      id,
+      type,
+      title,
+      message,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+    setToasts((prev) => [newToast, ...prev].slice(0, 5));
+
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  };
+
+  const dismissToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
   // Modals
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false);
   const [isQuickPunchOpen, setIsQuickPunchOpen] = useState(false);
@@ -297,6 +327,116 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     description?: string;
     onVerified: () => void;
   } | null>(null);
+
+  // Supabase Cloud Sync State
+  const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
+  const [isSyncingWithSupabase, setIsSyncingWithSupabase] = useState<boolean>(false);
+  const [supabaseSyncError, setSupabaseSyncError] = useState<string | null>(null);
+
+  const refreshFromSupabase = async () => {
+    if (!isSupabaseConfigured()) {
+      setIsSupabaseConnected(false);
+      return;
+    }
+    setIsSyncingWithSupabase(true);
+    setSupabaseSyncError(null);
+    try {
+      const connTest = await testSupabaseConnection();
+      if (!connTest.success) {
+        setIsSupabaseConnected(false);
+        setSupabaseSyncError(connTest.message);
+        setIsSyncingWithSupabase(false);
+        return;
+      }
+      setIsSupabaseConnected(true);
+
+      const [
+        fetchedMembers,
+        fetchedInvoices,
+        fetchedAttendance,
+        fetchedLockers,
+        fetchedLeads,
+        fetchedStaff,
+        fetchedProducts,
+        fetchedAuditLogs,
+        fetchedShift
+      ] = await Promise.all([
+        GymDatabase.fetchMembers().catch(() => null),
+        GymDatabase.fetchInvoices().catch(() => null),
+        GymDatabase.fetchAttendance().catch(() => null),
+        GymDatabase.fetchLockers().catch(() => null),
+        GymDatabase.fetchLeads().catch(() => null),
+        GymDatabase.fetchStaff().catch(() => null),
+        GymDatabase.fetchProducts().catch(() => null),
+        GymDatabase.fetchAuditLogs().catch(() => null),
+        GymDatabase.fetchLatestShift().catch(() => null)
+      ]);
+
+      if (fetchedMembers && fetchedMembers.length > 0) setMembers(fetchedMembers);
+      if (fetchedInvoices && fetchedInvoices.length > 0) setInvoices(fetchedInvoices);
+      if (fetchedAttendance && fetchedAttendance.length > 0) setAttendanceRecords(fetchedAttendance);
+      if (fetchedLockers && fetchedLockers.length > 0) setLockers(fetchedLockers);
+      if (fetchedLeads && fetchedLeads.length > 0) setLeads(fetchedLeads);
+      if (fetchedStaff && fetchedStaff.length > 0) setStaff(fetchedStaff);
+      if (fetchedProducts && fetchedProducts.length > 0) setProducts(fetchedProducts);
+      if (fetchedAuditLogs && fetchedAuditLogs.length > 0) setAuditLogs(fetchedAuditLogs);
+      if (fetchedShift) setCurrentShift(fetchedShift);
+
+      addToast('success', 'Supabase Cloud Synced', 'Live records synchronized from Supabase database.');
+    } catch (err: any) {
+      console.warn('Error refreshing from Supabase:', err);
+      setSupabaseSyncError(err.message || 'Error syncing with Supabase');
+    } finally {
+      setIsSyncingWithSupabase(false);
+    }
+  };
+
+  const syncAllToSupabase = async (): Promise<{ success: boolean; message: string }> => {
+    setIsSyncingWithSupabase(true);
+    try {
+      const res = await GymDatabase.syncInitialDataToSupabase({
+        branches: allBranches,
+        staff,
+        members,
+        invoices,
+        attendanceRecords,
+        lockers,
+        leads,
+        products,
+        campaigns,
+        monthlyFinancials,
+        workoutPlans,
+        dietPlans,
+        hardwareConfig,
+        securitySettings,
+        auditLogs,
+        currentShift
+      });
+      if (res.success) {
+        setIsSupabaseConnected(true);
+        setSupabaseSyncError(null);
+        addToast('success', 'Supabase Populated', res.message);
+      } else {
+        setSupabaseSyncError(res.message);
+        addToast('error', 'Sync Failed', res.message);
+      }
+      return res;
+    } catch (err: any) {
+      const msg = err.message || 'Failed to sync to Supabase';
+      setSupabaseSyncError(msg);
+      addToast('error', 'Sync Failed', msg);
+      return { success: false, message: msg };
+    } finally {
+      setIsSyncingWithSupabase(false);
+    }
+  };
+
+  // Initial fetch from Supabase if configured
+  useEffect(() => {
+    if (isSupabaseConfigured()) {
+      refreshFromSupabase();
+    }
+  }, []);
 
   // Sync to localStorage
   useEffect(() => {
@@ -343,26 +483,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('apex_gym_current_shift', JSON.stringify(currentShift));
   }, [currentShift]);
 
-  const addToast = (type: ToastNotification['type'], title: string, message: string) => {
-    const id = Date.now().toString() + Math.random().toString(36).substring(2, 5);
-    const newToast: ToastNotification = {
-      id,
-      type,
-      title,
-      message,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setToasts((prev) => [newToast, ...prev].slice(0, 5));
-
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  };
-
-  const dismissToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
-
   // ----------------------------------------------------
   // Security & Audit Logging Methods
   // ----------------------------------------------------
@@ -379,6 +499,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       terminalId: `${currentBranch.code}-DESK-01`
     };
     setAuditLogs((prev) => [newEntry, ...prev].slice(0, 500));
+    if (isSupabaseConfigured()) {
+      GymDatabase.insertAuditLog(newEntry).catch((err) => console.warn('Supabase logAuditEvent sync notice:', err));
+    }
   };
 
   const clearAuditLogs = () => {
@@ -481,18 +604,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notes
     };
     setCurrentShift(shift);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertShift(shift).catch((err) => console.warn('Supabase openShift sync notice:', err));
+    }
     logAuditEvent('SHIFT_OPENED', `Shift opened for ${cashierName} with ₹${openingCash} opening till cash`, 'info');
     addToast('success', 'Shift Opened', `Counter register opened by ${cashierName}.`);
   };
 
   const closeShift = (closingCash: number, notes?: string) => {
-    setCurrentShift((prev) => ({
-      ...prev,
+    const updatedShift: ShiftRecord = {
+      ...currentShift,
       endTime: new Date().toISOString(),
       closingCash,
       status: 'Closed',
-      notes: notes || prev.notes
-    }));
+      notes: notes || currentShift.notes
+    };
+    setCurrentShift(updatedShift);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertShift(updatedShift).catch((err) => console.warn('Supabase closeShift sync notice:', err));
+    }
     logAuditEvent('SHIFT_CLOSED', `Shift closed by ${currentShift.cashierName}. Verified closing cash ₹${closingCash}`, 'info');
     addToast('success', 'Shift Closed & Reconciled', `Till counted: ₹${closingCash}. Shift handover recorded.`);
   };
@@ -623,6 +753,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const id = 'mem-' + (members.length + 1) + '-' + Date.now().toString().slice(-4);
     const newMember: Member = { ...newMemData, id };
     setMembers((prev) => [newMember, ...prev]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertMember(newMember).catch((err) => console.warn('Supabase addMember sync notice:', err));
+    }
     logAuditEvent('MEMBER_CREATED', `Registered new member ${newMember.name} (${newMember.memberId}) under ${newMember.planName}`);
     addToast('success', 'Member Registered', `${newMember.name} (${newMember.memberId}) registered successfully.`);
     confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 } });
@@ -630,6 +763,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateMember = (updated: Member) => {
     setMembers((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertMember(updated).catch((err) => console.warn('Supabase updateMember sync notice:', err));
+    }
     logAuditEvent('MEMBER_UPDATED', `Updated profile for member ${updated.name} (${updated.memberId})`);
     addToast('info', 'Member Record Saved', `${updated.name}'s profile updated.`);
   };
@@ -637,19 +773,34 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteMember = (id: string) => {
     const target = members.find((m) => m.id === id);
     setMembers((prev) => prev.filter((m) => m.id !== id));
+    if (isSupabaseConfigured()) {
+      GymDatabase.deleteMember(id).catch((err) => console.warn('Supabase deleteMember sync notice:', err));
+    }
     logAuditEvent('MEMBER_DELETED', `Deleted member ${target ? target.name : id} from active database`, 'warning');
     addToast('warning', 'Member Deactivated', `${target ? target.name : 'Member'} removed from active database.`);
   };
 
   const bulkDeleteMembers = (ids: string[]) => {
     setMembers((prev) => prev.filter((m) => !ids.includes(m.id)));
+    if (isSupabaseConfigured()) {
+      GymDatabase.bulkDeleteMembers(ids).catch((err) => console.warn('Supabase bulkDeleteMembers sync notice:', err));
+    }
     logAuditEvent('BATCH_MEMBERS_DELETED', `Batch deleted ${ids.length} members from active directory`, 'critical');
     addToast('warning', 'Batch Removal Done', `${ids.length} members removed.`);
   };
 
   const bulkUpdateMemberStatus = (ids: string[], status: MemberStatus) => {
     setMembers((prev) =>
-      prev.map((m) => (ids.includes(m.id) ? { ...m, status } : m))
+      prev.map((m) => {
+        if (ids.includes(m.id)) {
+          const updated = { ...m, status };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertMember(updated).catch(console.warn);
+          }
+          return updated;
+        }
+        return m;
+      })
     );
     addToast('success', 'Batch Status Updated', `${ids.length} members updated to ${status}.`);
   };
@@ -715,6 +866,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setAttendanceRecords((prev) => [newRecord, ...prev]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.insertAttendance(newRecord).catch((err) => console.warn('Supabase punchIn sync notice:', err));
+    }
 
     if (status === 'Granted') {
       addToast('success', 'Entry Granted', `Welcome ${found.name}! Turnstile barrier opened.`);
@@ -738,6 +892,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAttendanceFeed = () => {
     setAttendanceRecords([]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.clearAttendance().catch((err) => console.warn('Supabase clearAttendance sync notice:', err));
+    }
     addToast('info', 'Feed Cleared', 'Attendance feed reset for today.');
   };
 
@@ -745,13 +902,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const id = 'INV-2026-' + (1094 + invoices.length);
     const newInv: Invoice = { ...data, id };
     setInvoices((prev) => [newInv, ...prev]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertInvoice(newInv).catch((err) => console.warn('Supabase addInvoice sync notice:', err));
+    }
     logAuditEvent('INVOICE_CREATED', `Issued Tax Invoice ${newInv.id} to ${newInv.memberName} (Receivable: ₹${newInv.receivableAmount.toLocaleString('en-IN')})`);
     addToast('success', 'Tax Invoice Created', `${newInv.id} issued for ${newInv.memberName}.`);
   };
 
   const updateInvoiceStatus = (id: string, status: InvoiceStatus) => {
     setInvoices((prev) =>
-      prev.map((inv) => (inv.id === id ? { ...inv, status } : inv))
+      prev.map((inv) => {
+        if (inv.id === id) {
+          const updated = { ...inv, status };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertInvoice(updated).catch((err) => console.warn('Supabase updateInvoiceStatus sync notice:', err));
+          }
+          return updated;
+        }
+        return inv;
+      })
     );
     logAuditEvent(
       status === 'Approved' ? 'INVOICE_APPROVED' : 'INVOICE_DISCONTINUED',
@@ -763,6 +932,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteInvoice = (id: string) => {
     setInvoices((prev) => prev.filter((i) => i.id !== id));
+    if (isSupabaseConfigured()) {
+      GymDatabase.deleteInvoice(id).catch((err) => console.warn('Supabase deleteInvoice sync notice:', err));
+    }
     logAuditEvent('INVOICE_DISCONTINUED', `Archived and removed invoice ${id} from active records`, 'warning');
     addToast('warning', 'Invoice Removed', `Invoice ${id} archived.`);
   };
@@ -775,23 +947,35 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     expiryDate: string
   ) => {
     setLockers((prev) =>
-      prev.map((l) =>
-        l.id === lockerId
-          ? {
-              ...l,
-              status: 'Occupied',
-              assignedMemberId: memberId,
-              assignedMemberName: memberName,
-              pinCode,
-              expiryDate
-            }
-          : l
-      )
+      prev.map((l) => {
+        if (l.id === lockerId) {
+          const updated: Locker = {
+            ...l,
+            status: 'Occupied',
+            assignedMemberId: memberId,
+            assignedMemberName: memberName,
+            pinCode,
+            expiryDate
+          };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertLocker(updated).catch((err) => console.warn('Supabase assignLocker sync notice:', err));
+          }
+          return updated;
+        }
+        return l;
+      })
     );
     setMembers((prev) =>
-      prev.map((m) =>
-        m.memberId === memberId ? { ...m, lockerNumber: lockers.find((l) => l.id === lockerId)?.number } : m
-      )
+      prev.map((m) => {
+        if (m.memberId === memberId) {
+          const updatedMem = { ...m, lockerNumber: lockers.find((l) => l.id === lockerId)?.number };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertMember(updatedMem).catch(console.warn);
+          }
+          return updatedMem;
+        }
+        return m;
+      })
     );
     addToast('success', 'Locker Key Issued', `Locker assigned to ${memberName}.`);
   };
@@ -799,24 +983,36 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const releaseLocker = (lockerId: string) => {
     const locker = lockers.find((l) => l.id === lockerId);
     setLockers((prev) =>
-      prev.map((l) =>
-        l.id === lockerId
-          ? {
-              ...l,
-              status: 'Available',
-              assignedMemberId: undefined,
-              assignedMemberName: undefined,
-              pinCode: undefined,
-              expiryDate: undefined
-            }
-          : l
-      )
+      prev.map((l) => {
+        if (l.id === lockerId) {
+          const updated: Locker = {
+            ...l,
+            status: 'Available',
+            assignedMemberId: undefined,
+            assignedMemberName: undefined,
+            pinCode: undefined,
+            expiryDate: undefined
+          };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertLocker(updated).catch((err) => console.warn('Supabase releaseLocker sync notice:', err));
+          }
+          return updated;
+        }
+        return l;
+      })
     );
     if (locker?.assignedMemberId) {
       setMembers((prev) =>
-        prev.map((m) =>
-          m.memberId === locker.assignedMemberId ? { ...m, lockerNumber: undefined } : m
-        )
+        prev.map((m) => {
+          if (m.memberId === locker.assignedMemberId) {
+            const updatedMem = { ...m, lockerNumber: undefined };
+            if (isSupabaseConfigured()) {
+              GymDatabase.upsertMember(updatedMem).catch(console.warn);
+            }
+            return updatedMem;
+          }
+          return m;
+        })
       );
     }
     addToast('info', 'Locker Vacated', `Locker ${locker?.number} is now Available.`);
@@ -827,18 +1023,33 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const createdAt = new Date().toISOString().replace('T', ' ').substring(0, 16);
     const newLead: Lead = { ...newLeadData, id, createdAt };
     setLeads((prev) => [newLead, ...prev]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertLead(newLead).catch((err) => console.warn('Supabase addLead sync notice:', err));
+    }
     addToast('success', 'Inquiry Created', `${newLead.name} added to pipeline.`);
   };
 
   const updateLeadStatus = (leadId: string, status: LeadStatus) => {
     setLeads((prev) =>
-      prev.map((ld) => (ld.id === leadId ? { ...ld, status } : ld))
+      prev.map((ld) => {
+        if (ld.id === leadId) {
+          const updated = { ...ld, status };
+          if (isSupabaseConfigured()) {
+            GymDatabase.upsertLead(updated).catch((err) => console.warn('Supabase updateLeadStatus sync notice:', err));
+          }
+          return updated;
+        }
+        return ld;
+      })
     );
     addToast('info', 'Lead Pipeline Updated', `Lead moved to "${status}".`);
   };
 
   const deleteLead = (leadId: string) => {
     setLeads((prev) => prev.filter((ld) => ld.id !== leadId));
+    if (isSupabaseConfigured()) {
+      GymDatabase.deleteLead(leadId).catch((err) => console.warn('Supabase deleteLead sync notice:', err));
+    }
     addToast('warning', 'Lead Removed', 'Lead deleted from inquiry board.');
   };
 
@@ -914,6 +1125,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setInvoices((prev) => [newInvoice, ...prev]);
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertInvoice(newInvoice).catch((err) => console.warn('Supabase checkoutCart invoice sync notice:', err));
+    }
     clearCart();
     addToast('success', 'Sale Complete!', `Billed ₹${total.toLocaleString('en-IN')} via ${paymentMethod}. Invoice #${invoiceId}`);
     confetti({ particleCount: 45, spread: 60 });
@@ -921,6 +1135,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateStaff = (updatedStaff: Staff) => {
     setStaff((prev) => prev.map((s) => (s.id === updatedStaff.id ? updatedStaff : s)));
+    if (isSupabaseConfigured()) {
+      GymDatabase.upsertStaff(updatedStaff).catch((err) => console.warn('Supabase updateStaff sync notice:', err));
+    }
     addToast('info', 'Staff Record Saved', `${updatedStaff.name}'s profile updated.`);
   };
 
@@ -1046,7 +1263,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         closeShift,
         exportEncryptedBackup,
         restoreEncryptedBackup,
-        factoryResetDatabase
+        factoryResetDatabase,
+
+        // Supabase Cloud Sync
+        isSupabaseConfigured: isSupabaseConfigured(),
+        isSupabaseConnected,
+        isSyncingWithSupabase,
+        supabaseSyncError,
+        refreshFromSupabase,
+        syncAllToSupabase
       }}
     >
       {children}

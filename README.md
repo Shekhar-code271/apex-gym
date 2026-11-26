@@ -1,9 +1,10 @@
 # ⚡ APEX GYM OS — Enterprise Gym & Club Management System
 
 **Live Web Application:** [http://localhost:5173/](http://localhost:5173/)  
-**Directory:** `d:\Working Projects\apex-gym`
+**Directory:** `d:\Working Projects\apex-gym`  
+**Database:** PostgreSQL on [Supabase](https://supabase.com/) (See [Supabase Setup Guide](./supabase/README.md))
 
-A fully functional, high-performance, responsive gym management web application built with **React 19, TypeScript, Vite, Tailwind CSS, and Lucide Icons**. It includes full state persistence in `localStorage` and a pre-seeded realistic fitness club dataset across 3 branch centers.
+A fully functional, high-performance, responsive gym management web application built with **React 19, TypeScript, Vite, Tailwind CSS, and Lucide Icons**. It includes full cloud database synchronization with **Supabase**, Row Level Security (RLS), real-time turnstile event broadcasting, and fallback local state persistence.
 
 ---
 
