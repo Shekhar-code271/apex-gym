@@ -168,15 +168,15 @@ ON CONFLICT (id) DO NOTHING;
 -- 15. Audit Logs
 INSERT INTO public.audit_logs (id, timestamp, actor_name, actor_role, action, details, severity, ip_address, terminal_id)
 VALUES
-  ('audit-101', '2026-11-26T16:38:38.778Z', 'Vikram Rathore', 'Super Admin', 'USER_LOGIN', 'Master operator authenticated on Counter Station #1 via encrypted credential token', 'info', '192.168.1.102', 'COUNTER-STATION-01'),
-  ('audit-102', '2026-11-26T17:08:38.780Z', 'Pooja Nair', 'Front Desk', 'SHIFT_OPENED', 'Shift #401 opened with starting cash balance ₹5,000 in counter till', 'info', '192.168.1.105', 'DESK-POS-02'),
-  ('audit-103', '2026-11-26T17:38:38.780Z', 'Pooja Nair', 'Front Desk', 'INVOICE_APPROVED', 'Approved Tax Invoice INV-2026-1082 (Rohan Sharma) for ₹35,000 via UPI (HDFC VPA)', 'info', '192.168.1.105', 'DESK-POS-02'),
-  ('audit-104', '2026-11-26T18:08:38.780Z', 'Security Subsystem', 'Super Admin', 'UNAUTHORIZED_ACCESS_ATTEMPT', 'Invalid Security PIN entered (Attempt 1 of 5) on Member Delete action', 'warning', '192.168.1.105', 'DESK-POS-02'),
-  ('audit-105', '2026-11-26T18:26:38.780Z', 'Pooja Nair', 'Front Desk', 'DUES_CLEARED', 'Recorded installment payment of ₹4,500 for Kabir Mehta (APX-1003)', 'info', '192.168.1.105', 'DESK-POS-02')
+  ('audit-101', '2026-11-26T16:40:08.352Z', 'Vikram Rathore', 'Super Admin', 'USER_LOGIN', 'Master operator authenticated on Counter Station #1 via encrypted credential token', 'info', '192.168.1.102', 'COUNTER-STATION-01'),
+  ('audit-102', '2026-11-26T17:10:08.355Z', 'Pooja Nair', 'Front Desk', 'SHIFT_OPENED', 'Shift #401 opened with starting cash balance ₹5,000 in counter till', 'info', '192.168.1.105', 'DESK-POS-02'),
+  ('audit-103', '2026-11-26T17:40:08.355Z', 'Pooja Nair', 'Front Desk', 'INVOICE_APPROVED', 'Approved Tax Invoice INV-2026-1082 (Rohan Sharma) for ₹35,000 via UPI (HDFC VPA)', 'info', '192.168.1.105', 'DESK-POS-02'),
+  ('audit-104', '2026-11-26T18:10:08.355Z', 'Security Subsystem', 'Super Admin', 'UNAUTHORIZED_ACCESS_ATTEMPT', 'Invalid Security PIN entered (Attempt 1 of 5) on Member Delete action', 'warning', '192.168.1.105', 'DESK-POS-02'),
+  ('audit-105', '2026-11-26T18:28:08.355Z', 'Pooja Nair', 'Front Desk', 'DUES_CLEARED', 'Recorded installment payment of ₹4,500 for Kabir Mehta (APX-1003)', 'info', '192.168.1.105', 'DESK-POS-02')
 ON CONFLICT (id) DO NOTHING;
 
 -- 16. Shift Record
 INSERT INTO public.shifts (id, cashier_name, branch_id, start_time, end_time, opening_cash, closing_cash, total_transactions_count, total_cash_collected, status, notes)
 VALUES
-  ('shift-401', 'Pooja Nair', 'branch-1', '2026-11-26T14:38:38.780Z', NULL, 5000, NULL, 12, 7800, 'Open', 'Morning shift counter float verified with branch manager')
+  ('shift-401', 'Pooja Nair', 'branch-1', '2026-11-26T14:40:08.355Z', NULL, 5000, NULL, 12, 7800, 'Open', 'Morning shift counter float verified with branch manager')
 ON CONFLICT (id) DO NOTHING;
